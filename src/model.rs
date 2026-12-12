@@ -126,6 +126,37 @@ pub struct Label {
     pub created_at: i64,
 }
 
+/// A subgroup linked to a WhatsApp Community.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommunitySubgroup {
+    pub id: ChatId,
+    pub name: String,
+    pub participant_count: Option<u32>,
+    /// Whether this is the community's default Announcements group.
+    pub is_default_sub_group: bool,
+    /// Whether this is the community's General chat subgroup.
+    pub is_general_chat: bool,
+    /// Whether this subgroup is hidden from non-members.
+    pub is_hidden_group: bool,
+}
+
+/// A WhatsApp Community parent group and its linked subgroups.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommunityInfo {
+    pub id: ChatId,
+    pub name: String,
+    pub description: Option<String>,
+    pub participant_count: Option<u32>,
+    pub subgroups: Vec<CommunitySubgroup>,
+}
+
+impl CommunityInfo {
+    /// Returns the community's default Announcements subgroup, when present.
+    pub fn announcements(&self) -> Option<&CommunitySubgroup> {
+        self.subgroups.iter().find(|sg| sg.is_default_sub_group)
+    }
+}
+
 /// Chat-list filter chosen from the chips under the search field.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ChatFilter {
@@ -321,6 +352,12 @@ pub struct Chat {
     pub unread_mention: Option<String>,
     /// This chat's own voice message speed; `None` follows Settings.
     pub voice_speed: Option<f32>,
+    /// Parent WhatsApp Community JID when this group belongs to a community.
+    pub parent_group_jid: Option<ChatId>,
+    /// Whether this JID is a WhatsApp Community parent shell itself.
+    pub is_parent_group: bool,
+    /// Whether this group is a community's default Announcements channel.
+    pub is_default_sub_group: bool,
 }
 
 /// A group's permissions and admins, as its metadata says. Kept in the
@@ -408,12 +445,15 @@ impl Chat {
             notification_sound: None,
             unread_mention: None,
             voice_speed: None,
+            parent_group_jid: None,
+            is_parent_group: false,
+            is_default_sub_group: false,
         }
     }
 
     /// Newsletter publishing permissions are not supported by this client.
     pub fn can_send(&self) -> bool {
-        !self.read_only && !self.left && self.kind != ChatKind::Broadcast
+        !self.read_only && !self.left && !self.is_parent_group && self.kind != ChatKind::Broadcast
     }
 
     /// A followed WhatsApp channel (newsletter).
@@ -1341,16 +1381,17 @@ impl Content {
     }
 
     /// The first line of the text the archive search looks at that contains
-    /// `query`, trimmed, or `None` when no line has it.
+    /// `query`, trimmed, or `None` when no line has it. Case and accents do
+    /// not matter, as in the archive's search.
     pub fn text_matching(&self, query: &str) -> Option<String> {
-        let needle = query.trim().to_lowercase();
+        let needle = crate::util::search_key(query.trim());
         if needle.is_empty() {
             return None;
         }
         self.searchable_fields()
             .into_iter()
             .flat_map(str::lines)
-            .find(|line| line.to_lowercase().contains(&needle))
+            .find(|line| crate::util::search_key(line).contains(&needle))
             .map(|line| line.trim().to_owned())
     }
 
@@ -2104,6 +2145,10 @@ pub struct Contact {
     /// words; only a contact saved with a separate first name has one.
     pub first_name: Option<String>,
     pub push_name: Option<String>,
+    /// Whether the phone's address book has this person saved. A chat's
+    /// name or a push name alone does not make a saved contact, so a
+    /// status audience built from saved contacts reads this.
+    pub saved: bool,
 }
 
 impl Contact {
@@ -2140,9 +2185,64 @@ pub enum Page {
     Chats,
     /// Every call of the account, newest first.
     Calls,
+    /// The account's status ("story") updates, newest first.
+    Updates,
+    /// WhatsApp Communities and their linked subgroups.
+    Communities,
     Settings,
     Wallpaper,
 }
+
+/// One status update in the account's status feed. Statuses live for 24
+/// hours after they are posted; the worker prunes the ones past that.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StatusUpdate {
+    /// The protocol message id of the post.
+    pub id: String,
+    /// Who posted it: a contact, or us for our own posts.
+    pub sender: ChatId,
+    /// The poster's display name when the post carried one.
+    pub sender_name: Option<String>,
+    /// Unix seconds the post was made.
+    pub timestamp: i64,
+    /// Whether we posted it, from this device or another of ours.
+    pub from_me: bool,
+    /// The post itself: text or a picture, with a caption for the picture.
+    pub content: Content,
+    /// A text status's background, as 0xAARRGGBB, when it carried one.
+    pub background: Option<u32>,
+    /// Whether this device has already shown the post.
+    pub viewed: bool,
+    /// Whether the post's picture could not be downloaded; the viewer offers
+    /// a retry while the post is live.
+    #[serde(default)]
+    pub download_failed: bool,
+}
+
+impl StatusUpdate {
+    /// The poster's name to show, falling back to the id's number.
+    pub fn display_name(&self) -> String {
+        self.sender_name
+            .as_deref()
+            .filter(|name| !name.is_empty())
+            .map(|name| name.to_owned())
+            .unwrap_or_else(|| {
+                self.sender
+                    .split('@')
+                    .next()
+                    .unwrap_or(&self.sender)
+                    .to_owned()
+            })
+    }
+
+    /// Whether the post is still within its 24-hour life at `now` (unix secs).
+    pub fn is_live(&self, now: i64) -> bool {
+        now - self.timestamp < STATUS_LIFE_SECS
+    }
+}
+
+/// How long a status update stays in the feed, in seconds.
+pub const STATUS_LIFE_SECS: i64 = 24 * 60 * 60;
 
 /// Which side of a call this account was on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2856,6 +2956,37 @@ pub enum Action {
     },
     /// Opens the new-call list over the Calls list, or closes it.
     ShowNewCall(bool),
+    /// Opens one poster's statuses in the Updates page's viewer.
+    OpenStatusSender(ChatId),
+    /// Closes the status viewer.
+    CloseStatusViewer,
+    /// Steps through the open poster's statuses.
+    NextStatus,
+    PreviousStatus,
+    /// Opens the status composer, or closes it.
+    ComposeStatus,
+    /// Posts the composer's text status on its background.
+    PostStatusText {
+        text: String,
+        background: u32,
+    },
+    /// Picks a picture for the status composer.
+    PickStatusImage,
+    /// Posts the composer's picture with its caption.
+    PostStatusImage {
+        path: PathBuf,
+        caption: Option<String>,
+    },
+    /// The viewer shows this status: it is marked viewed here and on
+    /// WhatsApp, if the window shows it to the person.
+    MarkStatusViewed {
+        id: String,
+        sender: ChatId,
+    },
+    /// Downloads a status picture again from the post's stored protobuf.
+    RetryStatusImage {
+        id: String,
+    },
     /// Answers the ringing incoming call.
     AnswerCall,
     /// Declines the ringing incoming call.
@@ -3178,6 +3309,13 @@ pub enum Action {
     Attach {
         documents: bool,
     },
+    /// Opens the camera to take a photo for the open chat.
+    OpenCamera,
+    /// Closes the camera without taking a photo.
+    CloseCamera,
+    /// Stages the camera's current frame as a photo and opens the cropper
+    /// on it, closing the camera.
+    TakePhoto,
     /// Opens or closes the composer tools menu.
     SetComposerTools(bool),
     SendFiles(Vec<PathBuf>),
@@ -3338,6 +3476,17 @@ pub enum Action {
     SetCallFilter(CallFilter),
     /// Picks the label the chat list shows; `None` shows every chat.
     SelectLabel(Option<String>),
+    /// Refreshes WhatsApp Communities and their linked subgroups from the server.
+    RefreshCommunities,
+    /// Selects a community in the Communities tab, or clears the selection.
+    SelectCommunity(Option<ChatId>),
+    /// Opens the Communities tab focused on a specific community.
+    OpenCommunity(ChatId),
+    /// Joins a subgroup inside a community.
+    JoinCommunitySubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
     /// Replaces the labels worn by one chat.
     SetChatLabels {
         chat: ChatId,
@@ -3360,6 +3509,14 @@ pub enum Action {
     ShowArchived(bool),
     /// Shows or hides the starred messages in the left panel.
     ToggleStarred,
+    /// Shows or leaves the unread chats of every account, in the left panel.
+    ShowAllUnread(bool),
+    /// Opens a chat listed among every account's unread ones, in its own
+    /// account.
+    OpenUnreadIn {
+        account: AccountId,
+        chat: ChatId,
+    },
     /// Mutes (`true`) or unmutes every followed channel.
     MuteAllChannels(bool),
     /// Joins the group of the invite being previewed.
@@ -3423,6 +3580,9 @@ pub enum Action {
     MessageCursor(crate::ui::list_nav::Step),
     /// Gives the open chat's message list keyboard focus.
     FocusMessages,
+    /// Makes a clicked message the open chat's current message and gives
+    /// the list focus, without the ring a keyboard move shows.
+    PointMessage(String),
     /// Opens a message's context menu in the open chat, from the keyboard.
     OpenMessageMenu(String),
     /// The menu asked for by `OpenMessageMenu` is open: stop asking, so it
@@ -3701,6 +3861,13 @@ mod tests {
             "case does not matter"
         );
         assert_eq!(text.text_matching("nowhere"), None);
+        assert_eq!(
+            super::Content::text("Oi\nVocê vem?")
+                .text_matching("voce")
+                .as_deref(),
+            Some("Você vem?"),
+            "accents do not matter either"
+        );
         assert_eq!(
             text.text_matching("  "),
             None,
@@ -4535,6 +4702,7 @@ mod tests {
             full_name: Some("Ada".into()),
             first_name: None,
             push_name: Some("ada l".into()),
+            saved: true,
         };
         assert_eq!(saved.label().as_deref(), Some("Ada"));
         let stranger = Contact {
@@ -4542,6 +4710,7 @@ mod tests {
             full_name: None,
             first_name: None,
             push_name: Some("Bob".into()),
+            saved: false,
         };
         assert_eq!(stranger.label().as_deref(), Some("~Bob"));
         assert_eq!(Contact::default().label(), None);

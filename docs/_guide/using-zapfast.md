@@ -286,7 +286,10 @@ just as a held one does. Other text fields, such as search, paste only text,
 and nothing is staged while a menu, the picker, a recording, or a full-size
 video is open.
 Staged files open a review area below the chat header. The selected photo
-is shown large and fitted whole; other files show their name and size. Click
+is shown large and fitted whole; other files show their name and size. A
+picture with a side past the largest texture the graphics card takes (4096
+pixels on some) is shown scaled down to that size, as it is in the chat and in
+the viewer; the file itself is sent unchanged. Click
 a tile along the bottom to review another file, or **+** to add more. The
 normal composer stays below the preview for your caption, emoji and mentions;
 Send is at the right of the file strip. Enter still follows your send-key
@@ -352,6 +355,15 @@ picture beside its other media and sends that one, keeping any see-through
 parts of it. Opening the cropper again
 starts from your original with the crop you chose, so you can widen it back out
 without a second pass over the picture.
+
+To send a photo from your camera, choose **Take photo** in the composer's **+**
+menu. The camera opens over the window; click
+the round button or press Enter to take the photo, or press Escape or the close
+button to leave without one. The camera shows you as a mirror does, and the
+photo is taken just as shown. The photo goes to the review area and the cropper
+opens on it, so you can crop or turn it, then add a caption and send it as any
+other picture. ZapFast uses the first camera it finds, and the camera turns off
+once the photo is taken, the camera is closed, or you leave the chat.
 
 Pictures and videos sent as a WhatsApp album appear together in a grid, and so
 do four or more photos in a row from one person on one day, without captions,
@@ -697,6 +709,32 @@ window the list takes the whole window beside the rail, and a picked call's
 chat opens over both, with a Back button. Group calls show up in the history
 under their group, named by who called; they are started on the phone.
 
+## Updates
+
+**Updates** in the rail (`Ctrl+Shift+3`, Command on macOS) shows the
+number's status updates, the stories WhatsApp keeps for 24 hours. Each person
+who posted appears once, **My status** first and the rest by their newest
+post, with a green ring while there is something you have not seen. Click a
+row to open their posts and step through them with the arrows on the post or
+the left and right arrow keys. A post you see on screen is marked seen here,
+and the read receipt goes to the poster when read receipts are on for the
+number and its privacy setting allows them, as for chat messages. A status you
+posted from any of your devices appears under **My status**. A post's picture
+downloads in the background; one that could not be downloaded offers **Try
+again** while the post is live. A video status shows its description: videos
+do not play here yet. Posts older than 24 hours disappear on their own, even
+while the page stays open.
+
+The **New status** button in the list's header opens the composer. Write text
+and pick one of the background colours, or add a picture with the picture
+button and an optional caption. **Post** sends it to the audience your phone's
+status privacy setting names: all contacts, only some, or everyone but some.
+A restricted audience that resolves to nobody refuses the post rather than
+sending it wider. If your phone has not sent its status privacy setting to
+this computer yet, or it excludes someone this computer cannot match to a
+contact yet, posting says so rather than guessing who may see it. Replying to
+a status is not supported yet.
+
 ## Copying
 
 Select and copy any message text. You can begin dragging in the padding around
@@ -774,11 +812,17 @@ add someone, ZapFast names them after the group is created, and you can send
 them the group's invite link from its details. **Back** steps back, unchecking everyone returns to the
 contact list, and Escape closes the dialog.
 
+**Leave group**, at the bottom of a group's details, leaves it once you
+confirm. A group you left, or one an admin removed you from, stays in your
+chats with its messages, and says **You left this group** where the composer
+was.
+
 The search bar finds chats by name, number, or latest message; searches all
 messages stored on this computer; and finds contacts without an existing chat.
 Names match as they do in **New chat**: each word you type can start a word of
-the name, in order, so `will shak` finds William Shakespeare. Case and accents in
-names do not matter: `angela` finds Ângela. Use `↑`/`↓` to select a matching chat and Enter to open it ready for typing.
+the name, in order, so `will shak` finds William Shakespeare. Case and accents
+do not matter, in names or in messages: `angela` finds Ângela, `aydin` finds
+Aydın, and `voce` finds a message saying "Você". Use `↑`/`↓` to select a matching chat and Enter to open it ready for typing.
 Click a message result to jump to it, or a contact to start a chat. Use
 `Alt+↑/↓`, or `Ctrl+Shift+[` and `Ctrl+Shift+]` as in WhatsApp, to switch chats
 without leaving the composer (Command instead of Ctrl on macOS), and
@@ -810,6 +854,13 @@ your phone's contacts if you chose that for the last contact you added. Under th
 name the card shows the WhatsApp number those buttons use, which is the one
 WhatsApp attached to the card even where the card writes another; a card with
 only a local number shows that number.
+
+Profile pictures are cached on this computer. Opening a chat asks WhatsApp
+for the chat's small picture again when the cached copy is more than 15
+minutes old, and the details panel does the same for the full-size picture the
+first time it opens for a chat. A changed picture replaces the old one in
+place, so the cached copy stays visible until the new one arrives. Each size is
+checked at most once every 15 minutes, so reopening chats does not keep asking.
 
 The contact or group details, opened from the chat header or by right-clicking
 a chat in the list, show a chat's disappearing-messages timer, or **Off** once
@@ -861,8 +912,9 @@ phone. **Clear chat** is in this menu and in the chat header's menu; it needs a
 connection and asks first. It clears messages on this computer and your phone,
 removes cached media from this computer, and keeps the chat. Media saved in
 your configured download folder stays there. **Delete chat** in
-the same menu also needs a connection and confirmation. Groups and channels
-can be left from the same menu, keeping their history here. `Ctrl+E`
+the same menu also needs a connection and confirmation. A deleted chat keeps
+its mute, so if a new message brings it back it stays quiet. Groups and
+channels can be left from the same menu, keeping their history here. `Ctrl+E`
 (Command+E on macOS) archives the open chat, or unarchives it from
 **Archived**, as in WhatsApp.
 Archiving and unarchiving need a connection. The chat moves only after
@@ -878,7 +930,8 @@ Messages older than the archiving, duplicate deliveries, and history replay
 leave archived chats in place.
 
 The search icon in a chat's header (`Ctrl+F`) opens a pane listing that
-chat's matches, newest first. Its calendar narrows them to one day.
+chat's matches, newest first, ignoring case and accents as the search bar
+does. Its calendar narrows them to one day.
 
 Click the chat header, or choose **Info** in its menu, to open the info panel
 beside the chat. It shows the picture, the number or the members, and the
@@ -1011,17 +1064,37 @@ wearing it, channels included. A label is one more chip: picking it lets go of
 the other chips, it does not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
-A thin rail runs down the left of the chat list: **Chats** and **Calls**
-(`Ctrl+Shift+1` and `Ctrl+Shift+2`, Command on macOS) at the top;
-**Starred**, **Archived** and **Locked** (while you have archived or locked
-chats), **Settings**, and your own picture (the account switcher) at the
+A thin rail runs down the left of the chat list: **Chats**, **Calls**,
+**Updates** and **Communities** (`Ctrl+Shift+1` to `Ctrl+Shift+4`, Command on
+macOS) at the top; **Unread in every account** (while two or more numbers are
+linked), **Starred**, **Archived** and **Locked** (while you have archived or
+locked chats), **Settings**, and your own picture (the account switcher) at the
 bottom. The one on screen is lit. The chat list's header keeps its title, **New
 chat**, and the button beside it (`Ctrl+B`), which hides the list: the chats'
 avatars then fill the rail between its top and bottom buttons. Unread chats
 show their badge, hovering names a chat, clicking opens it, and `Ctrl+B` or
-the button under **Calls** brings the full list back.
+the button under the top buttons brings the full list back.
 In a short window, scroll the rail to reach its lower buttons. Tab and
 Shift+Tab bring the focused button into view, too.
+
+## Communities
+
+**Communities** in the rail lists the WhatsApp Communities you belong to:
+each community, its **Announcements** group, and the groups of it you were
+active in last, with **View all** for the rest. ZapFast reads your communities
+and their groups from WhatsApp when it connects and keeps them in the
+account's archive; the refresh button in the list's header reads them again.
+
+- Click **Announcements** or a group to open its chat beside the list, or a
+  group you have not joined to join it. Click a community to see its
+  description and every group, with **Join** beside the ones you are not in.
+- In a group or Announcements chat of a community, the **Community** button
+  in the chat's header switches between its groups or opens the community,
+  and **Group info** (or **Community info**) shows a **Community** card.
+- In the chat list, a community's groups and Announcements carry a small
+  badge with the community's name at the end of their name line. The
+  community itself is not a chat, so it appears only under **Communities**.
+- ZapFast cannot create communities.
 
 ## Notifications and the tray
 

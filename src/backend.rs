@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 use crate::model::{
-    Chat, ChatActivity, ChatId, Contact, Gif, GifError, GifPage, Message, PollDraft, StickerPack,
-    StorageStats,
+    Chat, ChatActivity, ChatId, Contact, Content, Gif, GifError, GifPage, Message, PollDraft,
+    StatusUpdate, StickerPack, StorageStats,
 };
 use crate::paths::AccountDirs;
 
@@ -359,9 +359,11 @@ pub enum Command {
         message: String,
     },
     /// Requests a profile picture; `full` selects the info-dialog size.
+    /// `force` asks WhatsApp even when the cached copy is still fresh.
     FetchAvatar {
         id: String,
         full: bool,
+        force: bool,
     },
     /// Loads archived messages from `id` through the current page.
     LoadUntil {
@@ -585,6 +587,58 @@ pub enum Command {
     RefreshCallDevices,
     /// Reads the account's call entries for the Calls page.
     LoadCallLog,
+    /// Reads the account's status updates for the Updates page.
+    LoadStatuses,
+    /// Posts a text status, painted on `background` (0xAARRGGBB). `attempt`
+    /// comes back with the answer.
+    SendStatusText {
+        attempt: u64,
+        text: String,
+        background: u32,
+    },
+    /// Posts a picture status, `path` pointing at the picture; `caption` rides
+    /// along with it.
+    SendStatusImage {
+        attempt: u64,
+        path: PathBuf,
+        caption: Option<String>,
+    },
+    /// Picks a picture for a status post with the desktop picker; `token`
+    /// comes back with the answer, so a late pick cannot fill a newer draft.
+    PickStatusImage {
+        token: u64,
+    },
+    /// Marks one status viewed here and, when `receipts`, tells WhatsApp.
+    MarkStatusViewed {
+        id: String,
+        sender: String,
+        receipts: bool,
+    },
+    /// Downloads a status picture again from the post's stored protobuf.
+    RetryStatusImage {
+        id: String,
+    },
+    /// Internal: a status we posted went out, under `session`.
+    StatusPosted {
+        session: u64,
+        attempt: u64,
+        id: String,
+        content: Content,
+        background: Option<u32>,
+    },
+    /// Internal: a status picture finished downloading, or failed, under
+    /// `session`.
+    StatusDownloaded {
+        session: u64,
+        id: String,
+        result: Result<PathBuf, String>,
+    },
+    /// Internal: posting a status failed, under `session`.
+    StatusFailed {
+        session: u64,
+        attempt: u64,
+        error: String,
+    },
     /// Sends a played receipt for a voice message.
     MarkPlayed {
         chat: ChatId,
@@ -1089,6 +1143,9 @@ pub enum Command {
     AvatarFailed {
         id: String,
         full: bool,
+        force: bool,
+        /// The failed attempt's number, which the retry counts.
+        attempt: u32,
     },
     /// Internal account about-text result.
     MeInfo {
@@ -1178,6 +1235,42 @@ pub enum Command {
         /// for. A snapshot older than a permission or member change made here
         /// cannot undo it.
         settings_generation: u64,
+    },
+    /// Refreshes WhatsApp Communities and their linked subgroups from WhatsApp.
+    RefreshCommunities,
+    /// Internal community hierarchy metadata learned from `fetch_metadata`.
+    GroupCommunityMeta {
+        chat: ChatId,
+        request_generation: u64,
+        parent_group_jid: Option<ChatId>,
+        is_parent_group: bool,
+        is_default_sub_group: bool,
+    },
+    /// Internal result of refreshing participating communities and their subgroups.
+    CommunitiesLoaded {
+        session: u64,
+        generation: u64,
+        /// Each participating community paired with whether its subgroup list
+        /// was fetched successfully (`false` preserves cached subgroups).
+        communities: Vec<(crate::model::CommunityInfo, bool)>,
+    },
+    /// Internal failure when participating communities could not be refreshed.
+    CommunitiesRefreshFailed {
+        session: u64,
+        generation: u64,
+        error: String,
+    },
+    /// Joins a subgroup inside a community.
+    JoinCommunitySubgroup {
+        community: ChatId,
+        subgroup: ChatId,
+    },
+    /// Internal result of joining a community subgroup.
+    JoinSubgroupResult {
+        session: u64,
+        community: ChatId,
+        subgroup: ChatId,
+        result: Result<(), String>,
     },
     /// Internal pairing-code result.
     PairCode {
@@ -1294,6 +1387,16 @@ pub enum Event {
     Chats(Vec<Chat>),
     /// Every label in creation order. Chats carry the labels they wear.
     Labels(Vec<crate::model::Label>),
+    /// Participating WhatsApp Communities and their linked subgroups.
+    Communities(Vec<crate::model::CommunityInfo>),
+    /// Failed attempt to refresh participating WhatsApp Communities.
+    CommunitiesRefreshFailed(String),
+    /// Outcome of joining a community subgroup.
+    SubgroupJoined {
+        community: ChatId,
+        subgroup: ChatId,
+        error: Option<String>,
+    },
     /// Unsent text stored for each chat, sent once at startup.
     Drafts(Vec<(ChatId, String)>),
     /// The starred messages of one chat, for the mark in the conversation.
@@ -1623,6 +1726,23 @@ pub enum Event {
     CallDevices(Box<crate::calls::DeviceList>),
     /// The account's call entries, newest first, for the Calls page.
     CallLog(Vec<Message>),
+    /// The account's status updates, newest first, for the Updates page.
+    Statuses(Vec<StatusUpdate>),
+    /// Our status post `attempt` went out: its draft can go.
+    StatusPosted {
+        attempt: u64,
+    },
+    /// Posting a status failed; the draft stays to retry.
+    StatusFailed {
+        attempt: u64,
+        error: String,
+    },
+    /// The picture picked for a status post, under the pick that asked, or
+    /// none when the picker closed.
+    StatusImagePicked {
+        token: u64,
+        path: Option<PathBuf>,
+    },
     /// One video frame for the call screen: our own preview, the peer's picture, or both.
     CallVideo {
         local: Option<Arc<egui::ColorImage>>,
